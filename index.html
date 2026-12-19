@@ -3,60 +3,90 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Clean PDF Reader</title>
+  <title>PDF Reader & Summarizer</title>
   <script src="https://tailwindcss.com"></script>
-  <!-- Load Mozilla PDF.js from CDN -->
   <script src="https://cloudflare.com"></script>
   <style>
-    body { background-color: #1e1e1e; color: #f3f4f6; }
+    body { background-color: #18181b; color: #f4f4f5; }
     canvas { box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); max-width: 100%; height: auto; }
   </style>
 </head>
 <body class="flex flex-col h-screen overflow-hidden font-sans">
 
   <!-- Top Toolbar -->
-  <header class="bg-gray-900 border-b border-gray-800 px-4 py-3 flex flex-wrap items-center justify-between gap-4 z-10">
+  <header class="bg-zinc-900 border-b border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-4 z-10">
     <div class="flex items-center gap-3">
       <span class="font-bold text-lg tracking-wide text-blue-400">PDF Reader</span>
       <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-3 py-1.5 rounded transition">
         Open PDF
         <input type="file" id="file-input" accept="application/pdf" class="hidden" />
       </label>
-      <span id="file-name" class="text-xs text-gray-400 truncate max-w-[150px] sm:max-w-xs">No file chosen</span>
+      <span id="file-name" class="text-xs text-zinc-400 truncate max-w-[140px] sm:max-w-xs">No file chosen</span>
     </div>
 
-    <!-- Navigation & Zoom Controls -->
-    <div id="controls" class="hidden flex items-center gap-2 sm:gap-4 text-sm">
-      <div class="flex items-center bg-gray-800 rounded p-1">
-        <button id="prev-page" class="px-2.5 py-1 hover:bg-gray-700 rounded disabled:opacity-40">Prev</button>
-        <span class="px-3 text-gray-300">
-          Page <span id="page-num" class="font-semibold text-white">0</span> / <span id="page-count">0</span>
+    <!-- Navigation, Zoom & Summary Toggle -->
+    <div id="controls" class="hidden flex items-center gap-2 sm:gap-3 text-sm">
+      <div class="flex items-center bg-zinc-800 rounded p-1">
+        <button id="prev-page" class="px-2.5 py-1 hover:bg-zinc-700 rounded disabled:opacity-40">Prev</button>
+        <span class="px-3 text-zinc-300">
+          <span id="page-num" class="font-semibold text-white">0</span> / <span id="page-count">0</span>
         </span>
-        <button id="next-page" class="px-2.5 py-1 hover:bg-gray-700 rounded disabled:opacity-40">Next</button>
+        <button id="next-page" class="px-2.5 py-1 hover:bg-zinc-700 rounded disabled:opacity-40">Next</button>
       </div>
 
-      <div class="flex items-center bg-gray-800 rounded p-1">
-        <button id="zoom-out" class="px-2.5 py-1 hover:bg-gray-700 rounded" title="Zoom Out">-</button>
-        <span id="zoom-level" class="px-2 text-gray-300 w-14 text-center">120%</span>
-        <button id="zoom-in" class="px-2.5 py-1 hover:bg-gray-700 rounded" title="Zoom In">+</button>
+      <div class="flex items-center bg-zinc-800 rounded p-1">
+        <button id="zoom-out" class="px-2.5 py-1 hover:bg-zinc-700 rounded">-</button>
+        <span id="zoom-level" class="px-2 text-zinc-300 w-12 text-center">120%</span>
+        <button id="zoom-in" class="px-2.5 py-1 hover:bg-zinc-700 rounded">+</button>
       </div>
+
+      <button id="toggle-summary" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-3 py-1.5 rounded transition">
+        Summary
+      </button>
     </div>
   </header>
 
-  <!-- Main Viewer Area -->
-  <main id="drop-zone" class="flex-1 overflow-auto flex justify-center items-start p-6 relative">
-    <!-- Empty State / Drag & Drop Prompt -->
-    <div id="empty-state" class="m-auto text-center border-2 border-dashed border-gray-700 rounded-xl p-12 max-w-md">
-      <p class="text-lg font-medium text-gray-300 mb-2">Drop a PDF file here</p>
-      <p class="text-sm text-gray-500">or click "Open PDF" in the top-left toolbar to browse your device.</p>
-    </div>
+  <!-- Main Split Layout -->
+  <div class="flex-1 flex overflow-hidden">
+    <!-- PDF Viewer Area -->
+    <main id="drop-zone" class="flex-1 overflow-auto flex justify-center items-start p-6 relative">
+      <div id="empty-state" class="m-auto text-center border-2 border-dashed border-zinc-700 rounded-xl p-12 max-w-md">
+        <p class="text-lg font-medium text-zinc-300 mb-2">Drop a PDF file here</p>
+        <p class="text-sm text-zinc-500">Extracts text and generates an instant summary automatically.</p>
+      </div>
+      <canvas id="pdf-render" class="hidden"></canvas>
+    </main>
 
-    <!-- PDF Render Canvas -->
-    <canvas id="pdf-render" class="hidden"></canvas>
-  </main>
+    <!-- Summary Sidebar -->
+    <aside id="summary-panel" class="hidden w-full sm:w-96 bg-zinc-900 border-l border-zinc-800 flex flex-col overflow-hidden">
+      <div class="p-4 border-b border-zinc-800 flex justify-between items-center">
+        <h2 class="font-semibold text-emerald-400">Document Summary</h2>
+        <button id="close-summary" class="text-zinc-400 hover:text-white text-sm">✕</button>
+      </div>
+      
+      <div class="p-4 overflow-y-auto flex-1 space-y-4 text-sm">
+        <div id="summary-stats" class="flex gap-3 text-xs text-zinc-400 bg-zinc-800/60 p-2.5 rounded">
+          <span>Words: <strong id="word-count" class="text-zinc-200">0</strong></span>
+          <span>•</span>
+          <span>Est. Read: <strong id="read-time" class="text-zinc-200">0 min</strong></span>
+        </div>
+
+        <div>
+          <label class="text-xs text-zinc-400 block mb-1">Summary Length</label>
+          <select id="sentence-count" class="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-200">
+            <option value="4">Short (4 key points)</option>
+            <option value="7" selected>Medium (7 key points)</option>
+            <option value="12">Detailed (12 key points)</option>
+          </select>
+        </div>
+
+        <div id="summary-status" class="text-zinc-400 italic">Extracting text...</div>
+        <ul id="summary-list" class="space-y-3 list-disc pl-4 text-zinc-200 leading-relaxed"></ul>
+      </div>
+    </aside>
+  </div>
 
   <script>
-    // Configure PDF.js worker
     const pdfjsLib = window['pdfjs-dist/build/pdf'];
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cloudflare.com';
 
@@ -64,46 +94,96 @@
         pageNum = 1,
         pageIsRendering = false,
         pageNumIsPending = null,
-        scale = 1.2;
+        scale = 1.2,
+        extractedFullText = '';
 
     const canvas = document.getElementById('pdf-render'),
           ctx = canvas.getContext('2d'),
           emptyState = document.getElementById('empty-state'),
-          controls = document.getElementById('controls');
+          controls = document.getElementById('controls'),
+          summaryPanel = document.getElementById('summary-panel');
 
-    // Render the page
+    // Common English stop words to ignore during keyword scoring
+    const stopWords = new Set(['the','and','is','in','to','of','a','for','on','with','as','by','at','an','be','this','that','from','or','are','was','were','it','its','has','have','had','but','not','which','can','will','their','they','more','also','into','than','other','such','these','about','out','up','so','what','when','who','how']);
+
+    // Extractive Summarizer (Scores sentences by term frequency)
+    const generateSummary = () => {
+      const listEl = document.getElementById('summary-list');
+      const statusEl = document.getElementById('summary-status');
+      const maxSentences = parseInt(document.getElementById('sentence-count').value, 10);
+      listEl.innerHTML = '';
+
+      const cleanText = extractedFullText.replace(/\s+/g, ' ').trim();
+      if (!cleanText || cleanText.length < 40) {
+        statusEl.textContent = 'No selectable text found (this PDF may be a scanned image).';
+        return;
+      }
+
+      statusEl.textContent = '';
+      const words = cleanText.toLowerCase().match(/\b[a-z]{3,}\b/g) || [];
+      document.getElementById('word-count').textContent = words.length.toLocaleString();
+      document.getElementById('read-time').textContent = Math.max(1, Math.ceil(words.length / 200)) + ' min';
+
+      // Calculate word frequencies
+      const freq = {};
+      words.forEach(w => { if (!stopWords.has(w)) freq[w] = (freq[w] || 0) + 1; });
+
+      // Split into sentences and score each
+      const sentences = cleanText.match(/[^.!?]+[.!?]+/g) || [cleanText];
+      const scored = sentences
+        .map((s, index) => {
+          const sTrim = s.trim();
+          const sWords = sTrim.toLowerCase().match(/\b[a-z]{3,}\b/g) || [];
+          if (sWords.length < 6 || sWords.length > 65) return { text: sTrim, score: 0, index };
+          const score = sWords.reduce((sum, w) => sum + (freq[w] || 0), 0) / Math.sqrt(sWords.length);
+          return { text: sTrim, score, index };
+        })
+        .filter(item => item.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, maxSentences)
+        .sort((a, b) => a.index - b.index); // Keep original document order
+
+      scored.forEach(item => {
+        const li = document.createElement('li');
+        li.textContent = item.text;
+        listEl.appendChild(li);
+      });
+    };
+
+    // Extract text from all PDF pages
+    const extractAllText = async (pdf) => {
+      document.getElementById('summary-status').textContent = 'Reading all pages for summary...';
+      let fullText = '';
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        fullText += content.items.map(item => item.str).join(' ') + ' ';
+      }
+      extractedFullText = fullText;
+      generateSummary();
+    };
+
     const renderPage = num => {
       pageIsRendering = true;
-
       pdfDoc.getPage(num).then(page => {
         const viewport = page.getViewport({ scale });
         canvas.height = viewport.height;
         canvas.width = viewport.width;
-
-        const renderCtx = { canvasContext: ctx, viewport };
-        page.render(renderCtx).promise.then(() => {
+        page.render({ canvasContext: ctx, viewport }).promise.then(() => {
           pageIsRendering = false;
           if (pageNumIsPending !== null) {
             renderPage(pageNumIsPending);
             pageNumIsPending = null;
           }
         });
-
         document.getElementById('page-num').textContent = num;
         document.getElementById('prev-page').disabled = num <= 1;
         document.getElementById('next-page').disabled = num >= pdfDoc.numPages;
       });
     };
 
-    const queueRenderPage = num => {
-      if (pageIsRendering) {
-        pageNumIsPending = num;
-      } else {
-        renderPage(num);
-      }
-    };
+    const queueRenderPage = num => pageIsRendering ? (pageNumIsPending = num) : renderPage(num);
 
-    // Load PDF from ArrayBuffer
     const loadPDF = (data, name) => {
       pdfjsLib.getDocument(data).promise.then(pdfDoc_ => {
         pdfDoc = pdfDoc_;
@@ -113,13 +193,14 @@
         emptyState.classList.add('hidden');
         canvas.classList.remove('hidden');
         controls.classList.remove('hidden');
+        summaryPanel.classList.remove('hidden');
 
         pageNum = 1;
         renderPage(pageNum);
+        extractAllText(pdfDoc);
       }).catch(err => alert('Error loading PDF: ' + err.message));
     };
 
-    // Handle File Input
     document.getElementById('file-input').addEventListener('change', e => {
       const file = e.target.files[0];
       if (file && file.type === 'application/pdf') {
@@ -129,48 +210,6 @@
       }
     });
 
-    // Handle Drag & Drop
     const dropZone = document.getElementById('drop-zone');
-    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('bg-gray-800/40'); });
-    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('bg-gray-800/40'));
-    dropZone.addEventListener('drop', e => {
-      e.preventDefault();
-      dropZone.classList.remove('bg-gray-800/40');
-      const file = e.dataTransfer.files[0];
-      if (file && file.type === 'application/pdf') {
-        const reader = new FileReader();
-        reader.onload = function() { loadPDF(new Uint8Array(this.result), file.name); };
-        reader.readAsArrayBuffer(file);
-      }
-    });
-
-    // Button Controls
-    document.getElementById('prev-page').addEventListener('click', () => {
-      if (pageNum <= 1) return;
-      pageNum--;
-      queueRenderPage(pageNum);
-    });
-
-    document.getElementById('next-page').addEventListener('click', () => {
-      if (pageNum >= pdfDoc.numPages) return;
-      pageNum++;
-      queueRenderPage(pageNum);
-    });
-
-    document.getElementById('zoom-in').addEventListener('click', () => {
-      if (!pdfDoc || scale >= 3.0) return;
-      scale = Math.round((scale + 0.2) * 10) / 10;
-      document.getElementById('zoom-level').textContent = Math.round(scale * 100) + '%';
-      queueRenderPage(pageNum);
-    });
-
-    document.getElementById('zoom-out').addEventListener('click', () => {
-      if (!pdfDoc || scale <= 0.4) return;
-      scale = Math.round((scale - 0.2) * 10) / 10;
-      document.getElementById('zoom-level').textContent = Math.round(scale * 100) + '%';
-      queueRenderPage(pageNum);
-    });
-  </script>
-</body>
-</html>
-
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('bg-zinc-800/40'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('bg-zinc-800/40'));
