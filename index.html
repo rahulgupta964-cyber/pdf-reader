@@ -52,7 +52,7 @@
     <main id="drop-zone" class="flex-1 overflow-auto flex justify-center items-start p-6 relative">
       <div id="empty-state" class="m-auto text-center border-2 border-dashed border-zinc-700 rounded-xl p-12 max-w-md">
         <p class="text-lg font-medium text-zinc-300 mb-2">Drop a PDF file here</p>
-        <p class="text-sm text-zinc-500">Extracts text and generates an instant summary automatically.</p>
+        <p class="text-sm text-zinc-500">or click "Open PDF" above to view and summarize your document.</p>
       </div>
       <canvas id="pdf-render" class="hidden"></canvas>
     </main>
@@ -80,7 +80,7 @@
           </select>
         </div>
 
-        <div id="summary-status" class="text-zinc-400 italic">Extracting text...</div>
+        <div id="summary-status" class="text-zinc-400 italic">Waiting for PDF...</div>
         <ul id="summary-list" class="space-y-3 list-disc pl-4 text-zinc-200 leading-relaxed"></ul>
       </div>
     </aside>
@@ -103,10 +103,8 @@
           controls = document.getElementById('controls'),
           summaryPanel = document.getElementById('summary-panel');
 
-    // Common English stop words to ignore during keyword scoring
     const stopWords = new Set(['the','and','is','in','to','of','a','for','on','with','as','by','at','an','be','this','that','from','or','are','was','were','it','its','has','have','had','but','not','which','can','will','their','they','more','also','into','than','other','such','these','about','out','up','so','what','when','who','how']);
 
-    // Extractive Summarizer (Scores sentences by term frequency)
     const generateSummary = () => {
       const listEl = document.getElementById('summary-list');
       const statusEl = document.getElementById('summary-status');
@@ -114,8 +112,8 @@
       listEl.innerHTML = '';
 
       const cleanText = extractedFullText.replace(/\s+/g, ' ').trim();
-      if (!cleanText || cleanText.length < 40) {
-        statusEl.textContent = 'No selectable text found (this PDF may be a scanned image).';
+      if (!cleanText || cleanText.length < 30) {
+        statusEl.textContent = 'No selectable text found. This PDF might be a scanned image.';
         return;
       }
 
@@ -124,24 +122,32 @@
       document.getElementById('word-count').textContent = words.length.toLocaleString();
       document.getElementById('read-time').textContent = Math.max(1, Math.ceil(words.length / 200)) + ' min';
 
-      // Calculate word frequencies
       const freq = {};
       words.forEach(w => { if (!stopWords.has(w)) freq[w] = (freq[w] || 0) + 1; });
 
-      // Split into sentences and score each
-      const sentences = cleanText.match(/[^.!?]+[.!?]+/g) || [cleanText];
+      // Split sentences by punctuation or fallback to chunks
+      let sentences = cleanText.match(/[^.!?]+[.!?]+/g);
+      if (!sentences || sentences.length < 2) {
+        sentences = cleanText.match(/.{1,160}(\s|$)/g) || [cleanText];
+      }
+
       const scored = sentences
         .map((s, index) => {
           const sTrim = s.trim();
           const sWords = sTrim.toLowerCase().match(/\b[a-z]{3,}\b/g) || [];
-          if (sWords.length < 6 || sWords.length > 65) return { text: sTrim, score: 0, index };
+          if (sWords.length < 4) return { text: sTrim, score: 0, index };
           const score = sWords.reduce((sum, w) => sum + (freq[w] || 0), 0) / Math.sqrt(sWords.length);
           return { text: sTrim, score, index };
         })
         .filter(item => item.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, maxSentences)
-        .sort((a, b) => a.index - b.index); // Keep original document order
+        .sort((a, b) => a.index - b.index);
+
+      if (scored.length === 0) {
+        statusEl.textContent = 'Text extracted, but not enough full sentences to summarize.';
+        return;
+      }
 
       scored.forEach(item => {
         const li = document.createElement('li');
@@ -150,17 +156,20 @@
       });
     };
 
-    // Extract text from all PDF pages
     const extractAllText = async (pdf) => {
-      document.getElementById('summary-status').textContent = 'Reading all pages for summary...';
-      let fullText = '';
-      for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        fullText += content.items.map(item => item.str).join(' ') + ' ';
+      document.getElementById('summary-status').textContent = 'Extracting text from ' + pdf.numPages + ' pages...';
+      try {
+        let fullText = '';
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const content = await page.getTextContent();
+          fullText += content.items.map(item => item.str).join(' ') + ' ';
+        }
+        extractedFullText = fullText;
+        generateSummary();
+      } catch (err) {
+        document.getElementById('summary-status').textContent = 'Error extracting text: ' + err.message;
       }
-      extractedFullText = fullText;
-      generateSummary();
     };
 
     const renderPage = num => {
@@ -185,7 +194,7 @@
     const queueRenderPage = num => pageIsRendering ? (pageNumIsPending = num) : renderPage(num);
 
     const loadPDF = (data, name) => {
-      pdfjsLib.getDocument(data).promise.then(pdfDoc_ => {
+      pdfjsLib.getDocument({ data }).promise.then(pdfDoc_ => {
         pdfDoc = pdfDoc_;
         document.getElementById('page-count').textContent = pdfDoc.numPages;
         document.getElementById('file-name').textContent = name;
@@ -203,7 +212,7 @@
 
     document.getElementById('file-input').addEventListener('change', e => {
       const file = e.target.files[0];
-      if (file && file.type === 'application/pdf') {
+      if (file) {
         const reader = new FileReader();
         reader.onload = function() { loadPDF(new Uint8Array(this.result), file.name); };
         reader.readAsArrayBuffer(file);
@@ -211,5 +220,3 @@
     });
 
     const dropZone = document.getElementById('drop-zone');
-    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('bg-zinc-800/40'); });
-    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('bg-zinc-800/40'));
