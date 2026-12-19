@@ -1,1 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clean PDF Reader</title>
+  <script src="https://tailwindcss.com"></script>
+  <!-- Load Mozilla PDF.js from CDN -->
+  <script src="https://cloudflare.com"></script>
+  <style>
+    body { background-color: #1e1e1e; color: #f3f4f6; }
+    canvas { box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5); max-width: 100%; height: auto; }
+  </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden font-sans">
+
+  <!-- Top Toolbar -->
+  <header class="bg-gray-900 border-b border-gray-800 px-4 py-3 flex flex-wrap items-center justify-between gap-4 z-10">
+    <div class="flex items-center gap-3">
+      <span class="font-bold text-lg tracking-wide text-blue-400">PDF Reader</span>
+      <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-3 py-1.5 rounded transition">
+        Open PDF
+        <input type="file" id="file-input" accept="application/pdf" class="hidden" />
+      </label>
+      <span id="file-name" class="text-xs text-gray-400 truncate max-w-[150px] sm:max-w-xs">No file chosen</span>
+    </div>
+
+    <!-- Navigation & Zoom Controls -->
+    <div id="controls" class="hidden flex items-center gap-2 sm:gap-4 text-sm">
+      <div class="flex items-center bg-gray-800 rounded p-1">
+        <button id="prev-page" class="px-2.5 py-1 hover:bg-gray-700 rounded disabled:opacity-40">Prev</button>
+        <span class="px-3 text-gray-300">
+          Page <span id="page-num" class="font-semibold text-white">0</span> / <span id="page-count">0</span>
+        </span>
+        <button id="next-page" class="px-2.5 py-1 hover:bg-gray-700 rounded disabled:opacity-40">Next</button>
+      </div>
+
+      <div class="flex items-center bg-gray-800 rounded p-1">
+        <button id="zoom-out" class="px-2.5 py-1 hover:bg-gray-700 rounded" title="Zoom Out">-</button>
+        <span id="zoom-level" class="px-2 text-gray-300 w-14 text-center">120%</span>
+        <button id="zoom-in" class="px-2.5 py-1 hover:bg-gray-700 rounded" title="Zoom In">+</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Viewer Area -->
+  <main id="drop-zone" class="flex-1 overflow-auto flex justify-center items-start p-6 relative">
+    <!-- Empty State / Drag & Drop Prompt -->
+    <div id="empty-state" class="m-auto text-center border-2 border-dashed border-gray-700 rounded-xl p-12 max-w-md">
+      <p class="text-lg font-medium text-gray-300 mb-2">Drop a PDF file here</p>
+      <p class="text-sm text-gray-500">or click "Open PDF" in the top-left toolbar to browse your device.</p>
+    </div>
+
+    <!-- PDF Render Canvas -->
+    <canvas id="pdf-render" class="hidden"></canvas>
+  </main>
+
+  <script>
+    // Configure PDF.js worker
+    const pdfjsLib = window['pdfjs-dist/build/pdf'];
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cloudflare.com';
+
+    let pdfDoc = null,
+        pageNum = 1,
+        pageIsRendering = false,
+        pageNumIsPending = null,
+        scale = 1.2;
+
+    const canvas = document.getElementById('pdf-render'),
+          ctx = canvas.getContext('2d'),
+          emptyState = document.getElementById('empty-state'),
+          controls = document.getElementById('controls');
+
+    // Render the page
+    const renderPage = num => {
+      pageIsRendering = true;
+
+      pdfDoc.getPage(num).then(page => {
+        const viewport = page.getViewport({ scale });
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+
+        const renderCtx = { canvasContext: ctx, viewport };
+        page.render(renderCtx).promise.then(() => {
+          pageIsRendering = false;
+          if (pageNumIsPending !== null) {
+            renderPage(pageNumIsPending);
+            pageNumIsPending = null;
+          }
+        });
+
+        document.getElementById('page-num').textContent = num;
+        document.getElementById('prev-page').disabled = num <= 1;
+        document.getElementById('next-page').disabled = num >= pdfDoc.numPages;
+      });
+    };
+
+    const queueRenderPage = num => {
+      if (pageIsRendering) {
+        pageNumIsPending = num;
+      } else {
+        renderPage(num);
+      }
+    };
+
+    // Load PDF from ArrayBuffer
+    const loadPDF = (data, name) => {
+      pdfjsLib.getDocument(data).promise.then(pdfDoc_ => {
+        pdfDoc = pdfDoc_;
+        document.getElementById('page-count').textContent = pdfDoc.numPages;
+        document.getElementById('file-name').textContent = name;
+        
+        emptyState.classList.add('hidden');
+        canvas.classList.remove('hidden');
+        controls.classList.remove('hidden');
+
+        pageNum = 1;
+        renderPage(pageNum);
+      }).catch(err => alert('Error loading PDF: ' + err.message));
+    };
+
+    // Handle File Input
+    document.getElementById('file-input').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (file && file.type === 'application/pdf') {
+        const reader = new FileReader();
+        reader.onload = function() { loadPDF(new Uint8Array(this.result), file.name); };
+        reader.readAsArrayBuffer(file);
+      }
+    });
+
+    // Handle Drag & Drop
+    const dropZone = document.getElementById('drop-zone');
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('bg-gray-800/40'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('bg-gray-800/40'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('bg-gray-800/40');
+      const file = e.dataTransfer.files[0];
+      if (file && file.type === 'application/pdf') {
+        const reader = new FileReader();
+        reader.onload = function() { loadPDF(new Uint8Array(this.result), file.name); };
+        reader.readAsArrayBuffer(file);
+      }
+    });
+
+    // Button Controls
+    document.getElementById('prev-page').addEventListener('click', () => {
+      if (pageNum <= 1) return;
+      pageNum--;
+      queueRenderPage(pageNum);
+    });
+
+    document.getElementById('next-page').addEventListener('click', () => {
+      if (pageNum >= pdfDoc.numPages) return;
+      pageNum++;
+      queueRenderPage(pageNum);
+    });
+
+    document.getElementById('zoom-in').addEventListener('click', () => {
+      if (!pdfDoc || scale >= 3.0) return;
+      scale = Math.round((scale + 0.2) * 10) / 10;
+      document.getElementById('zoom-level').textContent = Math.round(scale * 100) + '%';
+      queueRenderPage(pageNum);
+    });
+
+    document.getElementById('zoom-out').addEventListener('click', () => {
+      if (!pdfDoc || scale <= 0.4) return;
+      scale = Math.round((scale - 0.2) * 10) / 10;
+      document.getElementById('zoom-level').textContent = Math.round(scale * 100) + '%';
+      queueRenderPage(pageNum);
+    });
+  </script>
+</body>
+</html>
 
